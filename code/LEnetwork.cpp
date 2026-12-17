@@ -473,7 +473,8 @@ void LE_network::evolve_spike(bool calcJacobian)
 		updateNeurons();
 
 	//! dummy_PostUpdate only feeds the Jacobian bookkeeping, skip it when no Jacobian is calculated
-	if (calcJacobian)
+	//! (for all-phase networks it is the empty base implementation anyway)
+	if (calcJacobian && !allPhaseNeurons)
 		for (int n=0; n<Nloc; n++)
 			neurons[n]->dummy_PostUpdate();
 }
@@ -527,6 +528,10 @@ void LE_network::calcJacobian_and_updateNeurons()
 	//! Resize to the number of synchronous spikes in this interval. All elements are overwritten below, so no fill copies are needed.
 	jacobian.resize(spikes.size());
 
+	//! dummy synapse vector if a spiking neuron doesn't have any postsynaptic neurons
+	vector<st_synapse> noSynapses(1);
+	noSynapses[0].post = -1;					//!< set this to -1 such that (n != (*p).post) in the following loop
+
 	for(unsigned s=0; s<spikes.size() ; s++)
 	{
 		//! Resize the neuron dimension: each neuron gets a block of 2*jacDIM2 elements (diagonal + nondiagonal block).
@@ -558,10 +563,44 @@ void LE_network::calcJacobian_and_updateNeurons()
 		neurons[spkNeuron]->dummy_Jacobian_spiking(&dummyJacobian);
 #endif
 
-		vector<st_synapse> noSynapses(1);			//!< dummyJacobian vector if the spiking neuron doesn't have any postsynaptic neurons
-		noSynapses[0].post = -1;					//!< set this to -1 such that (n != (*p).post) in the following loop
-													//!< if there are postsynaptic neurons, then everythin is fine
+		if (allPhaseNeurons)
+		{
+			//! Fast path for phase networks (jacDIM2 == 1): the diagonal Jacobian element is exactly 1
+			//! for every neuron that is neither postsynaptic nor the spiking neuron (calc_JacElem_self /
+			//! calc_JacElem_spiking of phase neurons), and also for the spiking neuron, so fill the
+			//! diagonals directly and only iterate over the postsynaptic synapses. The synapses are
+			//! in increasing postsynaptic order and the release rng is drawn in the same sequence as
+			//! in the generic loop below, hence bitwise identical.
+			reell* jacS = &jacobian[s][0];
+			for (int n=0; n<Nloc; n++)
+				jacS[(size_t)n*2*jacDIM2] = 1;
 
+			vector<st_synapse>& synS = (*synapses)[spkNeuron];
+
+			if (synS.size() == 0)
+			{
+				//! same dummy release evaluation as the generic loop (consumes one rng draw)
+				bool releaseDummy = (noSynapses[0].prob < 1) ? (gsl_rng_uniform(rngSyn) < noSynapses[0].prob) : true;
+				(void)releaseDummy;
+			}
+
+			for (size_t pi=0; pi<synS.size(); pi++)
+			{
+				bool rel = (synS[pi].prob < 1) ? (gsl_rng_uniform(rngSyn) < synS[pi].prob) : true;
+				reell* jacN = jacS + (size_t)synS[pi].post*2*jacDIM2;
+
+				if (rel)
+					neurons[synS[pi].post]->evolve_spike_and_calcJacElem(&dummyJacobian, synS[pi].cplg, jacN);
+				else
+				{
+					jacN[0] = 1;
+					for (int i=0; i<jacDIM2; i++)
+						jacN[jacDIM2 + i] = 0;
+				}
+			}
+		}
+		else
+		{
 		//! iterator @ postsynaptic neurons
 		vector<st_synapse>::iterator p = ((*synapses)[spkNeuron].size() > 0) ? (*synapses)[spkNeuron].begin() : noSynapses.begin();
 		bool release = ((*p).prob < 1) ? (gsl_rng_uniform(rngSyn) < (*p).prob) : true;
@@ -579,8 +618,8 @@ void LE_network::calcJacobian_and_updateNeurons()
 			{
 				if (release)
 				{
-					neurons[(*p).post]->calc_JacElem_postsynaptic(&dummyJacobian, (*p).cplg, jacN);
-					neurons[(*p).post]->evolve_spike((*p).cplg);
+					//! fused update + Jacobian element (shares intermediate results where the model allows)
+					neurons[(*p).post]->evolve_spike_and_calcJacElem(&dummyJacobian, (*p).cplg, jacN);
 				}
 				else
 				{
@@ -618,6 +657,7 @@ void LE_network::calcJacobian_and_updateNeurons()
 			//! The Jacobian elements for all other neurons that are not postsynaptic to the spiking neurons.
 			else
 				neurons[n]->calc_JacElem_self(&dummyJacobian, jacN);
+		}
 		}
 	}
 

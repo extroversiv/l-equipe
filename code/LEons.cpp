@@ -53,6 +53,11 @@ LE_ons::LE_ons(int col, int row, int dim, int seed) : COL(col), ROW(row), DIM(di
 	//! initialize the projections vectors used during the orthonormalization
 	projections = vector<reell> (COL);
 
+#ifndef PAR
+	//! scratch buffer holding a copy of one ons row (see orthonormalizeONS)
+	rowBuf = vector<reell> (ROW*DIM);
+#endif
+
 #ifdef PAR
 	projectionsLocal = vector<reell> (COL);
 #endif
@@ -188,9 +193,9 @@ void LE_ons::orthonormalizeONS(int Ncol)
 	{
 		//! calculate norm of vector i
 		reell normI = 0;
-		reell* onsI = ons[i];
+		reell* onsRowI = ons[i];
 		for(int k=0; k<rowEff; k++)
-			normI += onsI[k]*onsI[k];
+			normI += onsRowI[k]*onsRowI[k];
 
 	#ifdef PAR
 			//! Add the parts of the norm from all other nodes.
@@ -203,8 +208,18 @@ void LE_ons::orthonormalizeONS(int Ncol)
 		normONS[i] = normI;
 
 		//! normalize vector i
+		{
+			reell* __restrict onsIw = ons[i];
+			for(int k=0; k<rowEff; k++)
+				onsIw[k] /= normI;
+		}
+
+		//! work on a copy of the normalized row i: the copy lives in its own allocation,
+		//! so the __restrict pointer below is well-defined and the elementwise loops can vectorize.
+		//! All values and operation orders are unchanged, hence bitwise identical.
 		for(int k=0; k<rowEff; k++)
-			onsI[k] /= normI;
+			rowBuf[k] = ons[i][k];
+		reell* __restrict onsI = &rowBuf[0];
 
 		//! othogonalize other vectors with i
 	#ifdef PAR
@@ -227,6 +242,8 @@ void LE_ons::orthonormalizeONS(int Ncol)
 		//! Each vector j is independent of the others, so calculating the projection of j
 		//! and immediately subtracting it performs exactly the same operations in the same
 		//! order as the two separate loops did, in a single pass over the data.
+		//! restrict tells the compiler the rows do not alias, so the elementwise loops can vectorize
+		//! (per-element IEEE ops are unchanged, hence bitwise identical).
 		for(int j=i+1; j<Ncol; j++)
 		{
 			reell* onsJ = ons[j];

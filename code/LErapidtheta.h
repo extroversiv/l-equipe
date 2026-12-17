@@ -29,6 +29,7 @@ class LE_rapidtheta : public LE_phaseneuron
 	protected:
 		inline virtual reell PTC(reell);							//!< phase transition curve
 		inline virtual reell PTCprime(reell);						//!< derivative of phase transition curve
+		virtual void PTC_and_prime(reell, reell*, reell*);		//!< both at once, sharing the single tan evaluation
 
 		reell rap;												//!< action potential onset rapidness
 		reell AS;

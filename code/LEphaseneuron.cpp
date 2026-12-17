@@ -59,6 +59,27 @@ void LE_phaseneuron::evolve_spike(reell c)
 	calcSpikeTime = true;
 }
 
+//! Fused postsynaptic update and Jacobian element calculation: PTC and PTCprime are evaluated
+//! on the same pre-spike state, so both are computed before the state is overwritten.
+void LE_phaseneuron::evolve_spike_and_calcJacElem(vector<reell>* dummy, reell c, reell* jac)
+{
+	reell ptc, prime;
+	PTC_and_prime(c, &ptc, &prime);
+
+	jac[0] = prime;											//!< the diagonal element
+	jac[1] = w/tauM/(*dummy)[0]*(1 - jac[0]);				//!< the offdiagonal element
+
+	state[0] = ptc;
+
+	calcSpikeTime = true;
+}
+
+void LE_phaseneuron::PTC_and_prime(reell c, reell* ptc, reell* prime)
+{
+	*prime = PTCprime(c);
+	*ptc = PTC(c);
+}
+
 
 //! Set the state variable to the reset value.
 void LE_phaseneuron::reset()

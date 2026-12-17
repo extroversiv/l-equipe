@@ -71,6 +71,13 @@ void LE_neuron::dummy_evolve(reell dt, vector<reell>* dummy)
 
 }
 
+void LE_neuron::evolve_spike_and_calcJacElem(vector<reell>* dummy, reell c, reell* jac)
+{
+	//! Default: same operations in the same order as the two separate calls.
+	calc_JacElem_postsynaptic(dummy, c, jac);
+	evolve_spike(c);
+}
+
 void LE_neuron::dummy_PostUpdate()
 {
 

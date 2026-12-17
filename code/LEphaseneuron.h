@@ -32,6 +32,7 @@ class LE_phaseneuron : public LE_neuron
 
 		virtual void evolve_dt(reell, vector<reell>*);
 		virtual void evolve_spike(reell);
+		virtual void evolve_spike_and_calcJacElem(vector<reell>*, reell, reell*);
 		virtual void reset();
 
 		virtual void calc_JacElem_postsynaptic(vector<reell>*, reell, reell*);
@@ -43,6 +44,9 @@ class LE_phaseneuron : public LE_neuron
 		void calc_spikeTime();
 		virtual reell PTC(reell) = 0;							//!< This method returns the new state value from the model specific phase transition curve.
 		virtual reell PTCprime(reell) = 0;						//!< This method returns the derivative of the model specific phase transition curve
+		//! Computes PTC(c) and PTCprime(c) together; the default just calls both (same results);
+		//! model specific overrides may share intermediate results, e.g. a single tan evaluation.
+		virtual void PTC_and_prime(reell, reell*, reell*);
 
 		reell w;												//!< phase velocity
 };

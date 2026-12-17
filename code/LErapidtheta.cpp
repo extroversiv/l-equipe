@@ -82,6 +82,50 @@ inline reell LE_rapidtheta::PTC(reell c)
 	return phi + phiG;	//new state
 }
 
+//! PTC and PTCprime evaluated together: both use the same tan of the same pre-spike phase,
+//! so the tan is evaluated only once. All expressions are identical to PTC/PTCprime above,
+//! hence the results are bitwise identical to calling both separately.
+inline void LE_rapidtheta::PTC_and_prime(reell c, reell* ptcVal, reell* primeVal)
+{
+	reell phi = (state[0] - phiG)/2;
+	c /= w/2;
+
+	if (phi <= 0)
+	{
+		reell tanPhi = tan(AS*phi);
+
+		if ((c > 0) && (-tanPhi < c))							//jumps from stable into unstable area
+		{
+			reell den_part = rap*(tanPhi + c);
+			*ptcVal = 2*atan(den_part)/AS/rap + phiG;
+			*primeVal = (tanPhi*tanPhi + 1)/(den_part*den_part + 1);
+		}
+		else 													//stays in stable area
+		{
+			reell den_part = tanPhi + c;
+			*ptcVal = 2*atan(den_part)/AS + phiG;
+			*primeVal = (tanPhi*tanPhi + 1)/(den_part*den_part + 1);
+		}
+	}
+	else
+	{
+		reell tanPhi = tan(rap*AS*phi);
+
+		if ((c <= 0) && (tanPhi < -rap*c))
+		{
+			reell den_part = tanPhi/rap + c;
+			*ptcVal = 2*atan(den_part)/AS + phiG;
+			*primeVal = (tanPhi*tanPhi + 1)/(den_part*den_part + 1);
+		}
+		else
+		{
+			reell den_part = tanPhi + rap*c;
+			*ptcVal = 2*atan(den_part)/AS/rap + phiG;
+			*primeVal = (tanPhi*tanPhi + 1)/(den_part*den_part + 1);
+		}
+	}
+}
+
 //! The derivative of the phase transition curve of the rapid theta neuron, Eq.~(3.19, 3.20).
 inline reell LE_rapidtheta::PTCprime(reell c)
 {

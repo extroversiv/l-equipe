@@ -41,6 +41,10 @@ class LE_neuron
 		virtual void dummy_evolve(reell, vector<reell>*);
 		virtual void evolve_dt(reell, vector<reell>*) = 0;
 		virtual void evolve_spike(reell) = 0;
+		//! Fused postsynaptic update + Jacobian element calculation for one spike with coupling \a c.
+		//! The default implementation just calls calc_JacElem_postsynaptic and evolve_spike in the same order
+		//! as separate calls; derived classes may override to share intermediate results (bitwise-identical output).
+		virtual void evolve_spike_and_calcJacElem(vector<reell>*, reell, reell*);
 		virtual void reset() = 0;
 		virtual void dummy_PostUpdate();
 
