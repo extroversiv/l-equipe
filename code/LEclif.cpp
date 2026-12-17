@@ -87,52 +87,42 @@ void LE_clif::dummy_PostUpdate()
 	jacISIexpS = 1;
 }
 
-//! The diagonal elements of the single spike Jacobian for the postsynaptic neurons.
-vector<vector<reell> > LE_clif::calc_JacElem_postsynaptic(vector<reell>* dummy, reell c)
+//! The elements of the single spike Jacobian for the postsynaptic neurons.
+//! For the two-dimensional cLIF state, DIM*DIM = 4: the diagonal block is stored
+//! at jac[0..3] and the nondiagonal block at jac[4..7], each in row-major (dout*DIM+din) order.
+void LE_clif::calc_JacElem_postsynaptic(vector<reell>* dummy, reell c, reell* jac)
 {
-	vector<vector<reell> > jacTmp(2, vector<reell>(4));					//!< the vector with Jacobian elements
 	c /= tauS;															//!< use c for gamma*c/tauM = c/tauS
 
-	//! 4 elements for the diagonal and the nondiagonal part, each.
-	jacTmp[0][0] = jacISIexpM;											//!< the diagonal element of the voltage-voltage block, Eq.~(4.35)
-	jacTmp[1][0] = -c*(*dummy)[0];										//!< the offdiagonal element of the voltage-voltage block, Eq.~(4.35)
+	jac[0] = jacISIexpM;											//!< the diagonal element of the voltage-voltage block, Eq.~(4.35)
+	jac[4] = -c*(*dummy)[0];										//!< the offdiagonal element of the voltage-voltage block, Eq.~(4.35)
 
-	jacTmp[0][1] = (jacISIexpS - jacISIexpM)/(1 - gamma);				//!< the diagonal element of the voltage-current block, Eq.~(4.35)
-	jacTmp[1][1] = -c*(*dummy)[1];										//!< the offdiagonal element of the voltage-current block, Eq.~(4.35)
+	jac[1] = (jacISIexpS - jacISIexpM)/(1 - gamma);					//!< the diagonal element of the voltage-current block, Eq.~(4.35)
+	jac[5] = -c*(*dummy)[1];										//!< the offdiagonal element of the voltage-current block, Eq.~(4.35)
 
-	jacTmp[0][2] = 0;													//!< the diagonal element of the current-voltage block, Eq.~(4.35)
-	jacTmp[1][2] = gamma*c*(*dummy)[0];									//!< the offdiagonal element of the current-voltage block, Eq.~(4.35)
+	jac[2] = 0;														//!< the diagonal element of the current-voltage block, Eq.~(4.35)
+	jac[6] = gamma*c*(*dummy)[0];									//!< the offdiagonal element of the current-voltage block, Eq.~(4.35)
 
-	jacTmp[0][3] = jacISIexpS;											//!< the diagonal element of the current-current block, Eq.~(4.35)
-	jacTmp[1][3] = gamma*c*(*dummy)[1];									//!< the offdiagonal element of the current-current block, Eq.~(4.35)
-
-	return jacTmp;
+	jac[3] = jacISIexpS;											//!< the diagonal element of the current-current block, Eq.~(4.35)
+	jac[7] = gamma*c*(*dummy)[1];									//!< the offdiagonal element of the current-current block, Eq.~(4.35)
 }
 
 //! The diagonal elements of the single spike Jacobian for the neurons that are not postsynaptic to the spiking neuron.
-vector<vector<reell> > LE_clif::calc_JacElem_self(vector<reell>* dummy)
+void LE_clif::calc_JacElem_self(vector<reell>* dummy, reell* jac)
 {
-	vector<vector<reell> > jacTmp(1, vector<reell>(4));
-
-	jacTmp[0][0] = jacISIexpM;											//!< the diagonal element of the voltage-voltage block, Eq.~(4.35)
-	jacTmp[0][1] = (jacISIexpS - jacISIexpM)/(1 - gamma);				//!< the diagonal element of the voltage-current block, Eq.~(4.35)
-	jacTmp[0][2] = 0;													//!< the diagonal element of the current-voltage block, Eq.~(4.35)
-	jacTmp[0][3] = jacISIexpS;											//!< the diagonal element of the current-current block, Eq.~(4.35)
-
-	return jacTmp;
+	jac[0] = jacISIexpM;											//!< the diagonal element of the voltage-voltage block, Eq.~(4.35)
+	jac[1] = (jacISIexpS - jacISIexpM)/(1 - gamma);					//!< the diagonal element of the voltage-current block, Eq.~(4.35)
+	jac[2] = 0;														//!< the diagonal element of the current-voltage block, Eq.~(4.35)
+	jac[3] = jacISIexpS;											//!< the diagonal element of the current-current block, Eq.~(4.35)
 }
 
 //! The diagonal elements of the single spike Jacobian for the spiking neuron.
-vector<vector<reell> > LE_clif::calc_JacElem_spiking(vector<reell>* dummy)
+void LE_clif::calc_JacElem_spiking(vector<reell>* dummy, reell* jac)
 {
-	vector<vector<reell> > jacTmp(1, vector<reell>(4));
-
-	jacTmp[0][0] = jacISIexpM - (*dummy)[0]/tauM;									//!< the diagonal element of the voltage-voltage block, Eq.~(4.35)
-	jacTmp[0][1] = (jacISIexpS - jacISIexpM)/(1 - gamma) - (*dummy)[1]/tauM;		//!< the diagonal element of the voltage-current block, Eq.~(4.35)
-	jacTmp[0][2] = 0;																//!< the diagonal element of the current-voltage block, Eq.~(4.35)
-	jacTmp[0][3] = jacISIexpS;														//!< the diagonal element of the current-current block, Eq.~(4.35)
-
-	return jacTmp;
+	jac[0] = jacISIexpM - (*dummy)[0]/tauM;						//!< the diagonal element of the voltage-voltage block, Eq.~(4.35)
+	jac[1] = (jacISIexpS - jacISIexpM)/(1 - gamma) - (*dummy)[1]/tauM;	//!< the diagonal element of the voltage-current block, Eq.~(4.35)
+	jac[2] = 0;														//!< the diagonal element of the current-voltage block, Eq.~(4.35)
+	jac[3] = jacISIexpS;											//!< the diagonal element of the current-current block, Eq.~(4.35)
 }
 
 void LE_clif::dummy_Jacobian_spiking(vector<reell>* dummy)

@@ -75,8 +75,9 @@ class LE_network{
 
 		int Nall, Nloc, Noffset;										//!< global number of all neurons, the number of the local neurons and the offset between local and global ID
 
-		vector<vector<vector<vector<reell> > > > jacobian;				//!< storage container for the nonzero elements of the single spike Jacobians (multiple if sync spikes)
-																		//!< outermost has dynamic length of the number of postsynaptic neurons + 1 for the spiking neuron
+		vector<vector<reell> > jacobian;									//!< flat storage for the nonzero elements of the single spike Jacobians (multiple if sync spikes)
+																		//!< jacobian[s][n*2*jacDIM2 .. ] holds neuron n's diagonal block at [0, jacDIM2) and nondiagonal block at [jacDIM2, 2*jacDIM2)
+		int jacDIM2;														//!< squared dimension of the neuron state variable (DIM*DIM)
 		vector<LE_neuron*> neurons;										//!< array of all neurons (possibly different models)
 
 		vector<vector<st_synapse> >* synapses;							//!< connection matrix with postynaptic neurons and coupling strength

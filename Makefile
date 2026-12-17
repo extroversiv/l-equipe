@@ -18,9 +18,18 @@
 #-DBLAS for BLAS2 routines in orthogonalization (matrix - vector multiplications)
 # use the platform-specific optimized CBLAS routines provided by ATLAS (might need to add the include path)
 
+#CXX = g++
+#CXXFLAGS = -DBLAS -O2 -Wall -I/opt/local/include
+#LIBS = -L/opt/local/lib -lgsl -lcblas -latlas -lnetcdf_c++ -lnetcdf
+
+#-------------------------------------------w/ BLAS by GSL (Homebrew, macOS/Linux)--------------------------------------
+
+# Homebrew installs GSL and the legacy netcdf C++ API (netcdfcpp.h) into /usr/local
+# (brew install gsl netcdf netcdf-cxx); GSL's own CBLAS is used for the BLAS2 routines
+
 CXX = g++
-CXXFLAGS = -DBLAS -O2 -Wall -I/opt/local/include
-LIBS = -L/opt/local/lib -lgsl -lcblas -latlas -lnetcdf_c++ -lnetcdf
+CXXFLAGS = -DBLAS -O2 -Wall -I/usr/local/include
+LIBS = -L/usr/local/lib -lgsl -lgslcblas -lnetcdf_c++ -lnetcdf
 
 #-------------------------------------------w/ BLAS by GSL------------------------------------------------------------
 

@@ -51,17 +51,17 @@ static void test_rapidtheta() {
 	n.dummy_Jacobian_spiking(&jacDummy);
 	CHECK_CLOSE(jacDummy[0], w/10.0, 1e-15);   // dummy = w/tauM
 
-	vector<vector<reell> > jacPost = n.calc_JacElem_postsynaptic(&jacDummy, 0.3);
-	CHECK(jacPost.size() == 2);
-	CHECK(jacPost[0].size() == 1 && jacPost[1].size() == 1);
-	CHECK_CLOSE(jacPost[0][0] + jacPost[1][0], 1.0, 1e-12);  // offdiag = (1 - diag) here
+	reell jacPost[2];
+	n.calc_JacElem_postsynaptic(&jacDummy, 0.3, jacPost);
+	CHECK_CLOSE(jacPost[0] + jacPost[1], 1.0, 1e-12);  // offdiag = (1 - diag) here
 
-	vector<vector<reell> > jacSelf = n.calc_JacElem_self(&jacDummy);
-	CHECK(jacSelf.size() == 1 && jacSelf[0].size() == 1);
-	CHECK(jacSelf[0][0] == 1.0);
+	reell jacSelf[1];
+	n.calc_JacElem_self(&jacDummy, jacSelf);
+	CHECK(jacSelf[0] == 1.0);
 
-	vector<vector<reell> > jacSpk = n.calc_JacElem_spiking(&jacDummy);
-	CHECK(jacSpk[0][0] == 1.0);
+	reell jacSpk[1];
+	n.calc_JacElem_spiking(&jacDummy, jacSpk);
+	CHECK(jacSpk[0] == 1.0);
 
 	TEST_CASE("rapidtheta reset");
 	n.reset();
@@ -184,12 +184,12 @@ static void test_twoDlinear() {
 	vector<reell> jacDummy;
 	n.dummy_Jacobian_spiking(&jacDummy);
 	CHECK(jacDummy.size() == 6);
-	vector<vector<reell> > jac = n.calc_JacElem_self(&dummy2);
-	CHECK(jac.size() == 1 && jac[0].size() == 4);
-	CHECK(jac[0][0] == dummy2[0]);
-	CHECK(jac[0][1] == dummy2[1]);
-	CHECK(jac[0][2] == dummy2[2]);
-	CHECK(jac[0][3] == dummy2[3]);
+	reell jac[4];
+	n.calc_JacElem_self(&dummy2, jac);
+	CHECK(jac[0] == dummy2[0]);
+	CHECK(jac[1] == dummy2[1]);
+	CHECK(jac[2] == dummy2[2]);
+	CHECK(jac[3] == dummy2[3]);
 }
 
 // ------------------------------------------------------------------- ONS

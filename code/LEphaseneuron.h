@@ -34,9 +34,9 @@ class LE_phaseneuron : public LE_neuron
 		virtual void evolve_spike(reell);
 		virtual void reset();
 
-		virtual vector<vector<reell> > calc_JacElem_postsynaptic(vector<reell>*, reell);
-		virtual vector<vector<reell> > calc_JacElem_self(vector<reell>*);
-		virtual vector<vector<reell> > calc_JacElem_spiking(vector<reell>*);
+		virtual void calc_JacElem_postsynaptic(vector<reell>*, reell, reell*);
+		virtual void calc_JacElem_self(vector<reell>*, reell*);
+		virtual void calc_JacElem_spiking(vector<reell>*, reell*);
 		virtual void dummy_Jacobian_spiking(vector<reell>*);
 
 	protected:
