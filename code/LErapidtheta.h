@@ -34,6 +34,8 @@ class LE_rapidtheta : public LE_phaseneuron
 		reell rap;												//!< action potential onset rapidness
 		reell AS;
 		reell phiG;
+		reell wHalf;											//!< w/2 (exact), cached since w changes only in set_externalCurrent
+		reell rapAS;											//!< rap*AS, cached (constant per neuron)
 };
 
 #endif /* LERAPIDTHETA_H_ */

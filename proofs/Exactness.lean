@@ -50,7 +50,8 @@ opaque atanF : Float → Float
     (C++: `phi = (state-phiG)/2; c /= w/2; ...; return phi + phiG`). -/
 def ptc (s phiG w AS rap c : Float) : Float :=
   let phi := (s - phiG) / 2
-  let c'  := c / (w / 2)
+  let wHalf := w / 2
+  let c'  := c / wHalf
   if phi <= 0 then
     let t := tanF (AS * phi)
     if c' > 0 && (-t < c') then
@@ -58,7 +59,7 @@ def ptc (s phiG w AS rap c : Float) : Float :=
     else
       2 * atanF (t + c') / AS + phiG
   else
-    let t := tanF (rap * AS * phi)
+    let t := tanF ((rap * AS) * phi)
     if c' <= 0 && (t < -(rap * c')) then
       2 * atanF (t / rap + c') / AS + phiG
     else
@@ -67,13 +68,14 @@ def ptc (s phiG w AS rap c : Float) : Float :=
 /-- Original `LE_rapidtheta::PTCprime`. -/
 def ptcprime (s phiG w AS rap c : Float) : Float :=
   let phi := (s - phiG) / 2
-  let c'  := c / (w / 2)
+  let wHalf := w / 2
+  let c'  := c / wHalf
   if phi <= 0 then
     let t := tanF (AS * phi)
     let d := if c' > 0 && (-t < c') then rap * (t + c') else t + c'
     (t * t + 1) / (d * d + 1)
   else
-    let t := tanF (rap * AS * phi)
+    let t := tanF ((rap * AS) * phi)
     let d := if c' <= 0 && (t < -(rap * c')) then t / rap + c' else t + rap * c'
     (t * t + 1) / (d * d + 1)
 
@@ -81,7 +83,8 @@ def ptcprime (s phiG w AS rap c : Float) : Float :=
     evaluated once and shared; every other expression is textually identical. -/
 def ptcAndPrime (s phiG w AS rap c : Float) : Float × Float :=
   let phi := (s - phiG) / 2
-  let c'  := c / (w / 2)
+  let wHalf := w / 2
+  let c'  := c / wHalf
   if phi <= 0 then
     let t := tanF (AS * phi)
     if c' > 0 && (-t < c') then
@@ -91,7 +94,7 @@ def ptcAndPrime (s phiG w AS rap c : Float) : Float × Float :=
       let d := t + c'
       (2 * atanF d / AS + phiG, (t * t + 1) / (d * d + 1))
   else
-    let t := tanF (rap * AS * phi)
+    let t := tanF ((rap * AS) * phi)
     if c' <= 0 && (t < -(rap * c')) then
       let d := t / rap + c'
       (2 * atanF d / AS + phiG, (t * t + 1) / (d * d + 1))

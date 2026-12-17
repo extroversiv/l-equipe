@@ -3,7 +3,7 @@
 # which are not part of the computation core under test).
 
 CXX ?= g++
-CXXFLAGS ?= -O2 -Wall
+CXXFLAGS ?= -O2 -Wall -MMD -MP
 CPPFLAGS = -I/usr/local/include -I../code
 LDLIBS = -L/usr/local/lib -lgsl -lgslcblas
 
@@ -27,6 +27,8 @@ $(BUILD)/run_tests: test_main.cpp $(OBJS) test_framework.h helpers.h | $(BUILD)
 
 $(BUILD)/golden_run: golden_run.cpp $(OBJS) helpers.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) -o $@ golden_run.cpp $(OBJS) $(LDLIBS)
+
+-include $(BUILD)/*.d
 
 # run unit tests only
 test: all
