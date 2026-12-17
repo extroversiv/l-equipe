@@ -214,13 +214,6 @@ void LE_ons::orthonormalizeONS(int Ncol)
 				onsIw[k] /= normI;
 		}
 
-		//! work on a copy of the normalized row i: the copy lives in its own allocation,
-		//! so the __restrict pointer below is well-defined and the elementwise loops can vectorize.
-		//! All values and operation orders are unchanged, hence bitwise identical.
-		for(int k=0; k<rowEff; k++)
-			rowBuf[k] = ons[i][k];
-		reell* __restrict onsI = &rowBuf[0];
-
 		//! othogonalize other vectors with i
 	#ifdef PAR
 		for(int j=i+1; j<Ncol; j++)
@@ -239,11 +232,17 @@ void LE_ons::orthonormalizeONS(int Ncol)
 			for(int k=0; k<rowEff; k++)
 				ons[j][k] -= projections[j-i]*ons[i][k];
 	#else
+		//! Work on a copy of the normalized row i: the copy lives in its own allocation, so the
+		//! __restrict pointer below is well-defined (the rows themselves share one allocation,
+		//! which would make __restrict on them undefined behavior) and the elementwise subtract
+		//! loop can vectorize. All values and operation orders are unchanged, hence bitwise identical.
+		for(int k=0; k<rowEff; k++)
+			rowBuf[k] = ons[i][k];
+		reell* __restrict onsI = &rowBuf[0];
+
 		//! Each vector j is independent of the others, so calculating the projection of j
 		//! and immediately subtracting it performs exactly the same operations in the same
 		//! order as the two separate loops did, in a single pass over the data.
-		//! restrict tells the compiler the rows do not alias, so the elementwise loops can vectorize
-		//! (per-element IEEE ops are unchanged, hence bitwise identical).
 		for(int j=i+1; j<Ncol; j++)
 		{
 			reell* onsJ = ons[j];
