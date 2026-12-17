@@ -34,9 +34,9 @@ class LE_clif : public LE_neuron
 		virtual void reset();
 		virtual void dummy_PostUpdate();
 
-		virtual vector<vector<reell> > calc_JacElem_postsynaptic(vector<reell>*, reell);
-		virtual vector<vector<reell> > calc_JacElem_self(vector<reell>*);
-		virtual vector<vector<reell> > calc_JacElem_spiking(vector<reell>*);
+		virtual void calc_JacElem_postsynaptic(vector<reell>*, reell, reell*);
+		virtual void calc_JacElem_self(vector<reell>*, reell*);
+		virtual void calc_JacElem_spiking(vector<reell>*, reell*);
 		virtual void dummy_Jacobian_spiking(vector<reell>*);
 
 	protected:

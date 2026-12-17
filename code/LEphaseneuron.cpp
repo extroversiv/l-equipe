@@ -59,6 +59,27 @@ void LE_phaseneuron::evolve_spike(reell c)
 	calcSpikeTime = true;
 }
 
+//! Fused postsynaptic update and Jacobian element calculation: PTC and PTCprime are evaluated
+//! on the same pre-spike state, so both are computed before the state is overwritten.
+void LE_phaseneuron::evolve_spike_and_calcJacElem(vector<reell>* dummy, reell c, reell* jac)
+{
+	reell ptc, prime;
+	PTC_and_prime(c, &ptc, &prime);
+
+	jac[0] = prime;											//!< the diagonal element
+	jac[1] = w/tauM/(*dummy)[0]*(1 - jac[0]);				//!< the offdiagonal element
+
+	state[0] = ptc;
+
+	calcSpikeTime = true;
+}
+
+void LE_phaseneuron::PTC_and_prime(reell c, reell* ptc, reell* prime)
+{
+	*prime = PTCprime(c);
+	*ptc = PTC(c);
+}
+
 
 //! Set the state variable to the reset value.
 void LE_phaseneuron::reset()
@@ -70,31 +91,23 @@ void LE_phaseneuron::reset()
 
 //! Calculate the elements using the derivative of the phase transition curve of the neuron model.
 //! \awSpike is one-dimensional and contains the phase velocity of the spiking neuron
-vector<vector<reell> > LE_phaseneuron::calc_JacElem_postsynaptic(vector<reell>* dummy, reell c)
+//! For phase neurons DIM = 1, so jac[0] is the diagonal and jac[1] the nondiagonal element.
+void LE_phaseneuron::calc_JacElem_postsynaptic(vector<reell>* dummy, reell c, reell* jac)
 {
-	vector<vector<reell> > jacTmp(2, vector<reell>(1));				//state.size = 1 for phase neurons
-
-	//! Two elements for the diagonal and the nondiagonal part, respectively. Each is one-dimensional for phase neurons.
-	jacTmp[0][0] = PTCprime(c);										//!< the diagonal element
-	jacTmp[1][0] = w/tauM/(*dummy)[0]*(1 - jacTmp[0][0]);					//!< the offdiagonal element
-
-	return jacTmp;
+	jac[0] = PTCprime(c);											//!< the diagonal element
+	jac[1] = w/tauM/(*dummy)[0]*(1 - jac[0]);						//!< the offdiagonal element
 }
 
-vector<vector<reell> > LE_phaseneuron::calc_JacElem_self(vector<reell>* dummy)
+void LE_phaseneuron::calc_JacElem_self(vector<reell>* dummy, reell* jac)
 {
-	vector<vector<reell> > jacTmp(1, vector<reell>(1));
-
-	jacTmp[0][0] = 1;												//!< the diagonal element
-
-	return jacTmp;
+	jac[0] = 1;														//!< the diagonal element
 }
 
-vector<vector<reell> > LE_phaseneuron::calc_JacElem_spiking(vector<reell>* dummy)
+void LE_phaseneuron::calc_JacElem_spiking(vector<reell>* dummy, reell* jac)
 {
 	//! nothing special for the spiking neuron in phase neuron models,
 	//! because the phase velocity is the same before and after the spike
-	return calc_JacElem_self(dummy);
+	calc_JacElem_self(dummy, jac);
 }
 
 //! For phase neurons the phase velocity of the spiking neuron is needed to set up the Jacobian.

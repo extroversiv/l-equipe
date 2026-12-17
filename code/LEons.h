@@ -58,6 +58,10 @@ class LE_ons {
 
 		vector<reell> normONS, projections;							//!< norm and projection vector used in orthogonalization
 
+#ifndef PAR
+		vector<reell> rowBuf;									//!< scratch copy of one normalized ons row, so inner loops can use a __restrict pointer into a distinct object and vectorize
+#endif
+
 #ifdef PAR
 		vector<reell> projectionsLocal;
 #endif

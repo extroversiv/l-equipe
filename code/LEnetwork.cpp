@@ -116,16 +116,10 @@ LE_network::LE_network(st_in* in)
 		cout << "-------------" << "Not all the neurons are phase neurons. Thus, the single spike Jacobian cannot be calculated." << "-------------" << endl;
 
 	//! Initilize the Jacobian vector construct.
-	//! the 4th dimension -> This will have the dimension of the state variable of the neuron class squared.
-	vector<reell> stateTmp(neurons[0]->get_stateDim()*neurons[0]->get_stateDim());
-	//! the 3rd dimension -> This will have two dimensions, one for the diagonal and one for off-diagonal Jacobian term.
-	vector<vector<reell> > jacTmp(2, stateTmp);
-	//! the 2nd dimension -> This will be the number of neurons in the network (for now, set it 1, to save memory in case the Jacobian isn't calculated)
-	vector<vector<vector<reell> > > neurTmp(1, jacTmp);
-	//! the 1st dimension -> This will have the dimension of the number of synchronous spikes in one iteratino (for now, set it to 1).
-	vector<vector<vector<vector<reell> > > > spkTmp(1, neurTmp);
-	//! the Jacobian vector construct is resized to the appropriate dimensions in calc_Jacobian().
-	jacobian = spkTmp;
+	//! Flat storage: jacobian[s] holds Nloc blocks of 2*jacDIM2 elements (diagonal + nondiagonal block).
+	//! It is resized to the appropriate dimensions in calcJacobian_and_updateNeurons().
+	jacDIM2 = neurons[0]->get_stateDim()*neurons[0]->get_stateDim();
+	jacobian = vector<vector<reell> > (1, vector<reell> (2*jacDIM2));
 
 
 }
@@ -365,7 +359,7 @@ reell LE_network::find_nextSpikes()
 	spikeTmp.time = dtTmp;
 	spikeTmp.neuron = 0;													//! store the global ID of the neuron
 
-	spikes = vector<st_spike> (1, spikeTmp);											//!< fill temporarily with the first neuron's values
+	spikes.assign(1, spikeTmp);											//!< fill temporarily with the first neuron's values (reuses the buffer's capacity)
 
 	//!find the next spike time
 	for (int n=1; n<Nloc; n++)
@@ -379,7 +373,7 @@ reell LE_network::find_nextSpikes()
 
 			if (dt < dtTmp)
 			{
-				spikes = vector<st_spike> (1, spikeTmp);								//!< overwrite the spikes vector because if this time is earlier than all previous ones.
+				spikes.assign(1, spikeTmp);								//!< overwrite the spikes vector because if this time is earlier than all previous ones (reuses capacity).
 				dtTmp = dt;
 			}
 			else
@@ -477,10 +471,12 @@ void LE_network::evolve_spike(bool calcJacobian)
 		calcJacobian_and_updateNeurons();
 	else
 		updateNeurons();
-	
-	//
-	for (int n=0; n<Nloc; n++)
-		neurons[n]->dummy_PostUpdate();
+
+	//! dummy_PostUpdate only feeds the Jacobian bookkeeping, skip it when no Jacobian is calculated
+	//! (for all-phase networks it is the empty base implementation anyway)
+	if (calcJacobian && !allPhaseNeurons)
+		for (int n=0; n<Nloc; n++)
+			neurons[n]->dummy_PostUpdate();
 }
 
 //! Updates all neurons that receive the current spikes without calculating the single spike Jacobian.
@@ -529,12 +525,17 @@ void LE_network::calcJacobian_and_updateNeurons()
 	//! Note, resize doesn't do anything if the vector is already large enough, so it's cheap, although it seems that it is done every time.
 	//! Resize the 2nd dimension to the number of synchronous spikes in this interval.
 
-	jacobian.resize(spikes.size(), jacobian[0]);
+	//! Resize to the number of synchronous spikes in this interval. All elements are overwritten below, so no fill copies are needed.
+	jacobian.resize(spikes.size());
+
+	//! dummy synapse vector if a spiking neuron doesn't have any postsynaptic neurons
+	vector<st_synapse> noSynapses(1);
+	noSynapses[0].post = -1;					//!< set this to -1 such that (n != (*p).post) in the following loop
 
 	for(unsigned s=0; s<spikes.size() ; s++)
 	{
-		//! Resize the 1st dimension to the number of neurons.
-		jacobian[s].resize(Nloc, jacobian[s][0]);
+		//! Resize the neuron dimension: each neuron gets a block of 2*jacDIM2 elements (diagonal + nondiagonal block).
+		jacobian[s].resize((size_t)Nloc*2*jacDIM2);
 
 		//!< The spiking neuron.
 		int spkNeuron = spikes[s].neuron;
@@ -562,19 +563,53 @@ void LE_network::calcJacobian_and_updateNeurons()
 		neurons[spkNeuron]->dummy_Jacobian_spiking(&dummyJacobian);
 #endif
 
-		vector<st_synapse> noSynapses(1);			//!< dummyJacobian vector if the spiking neuron doesn't have any postsynaptic neurons
-		noSynapses[0].post = -1;					//!< set this to -1 such that (n != (*p).post) in the following loop
-													//!< if there are postsynaptic neurons, then everythin is fine
+		if (allPhaseNeurons)
+		{
+			//! Fast path for phase networks (jacDIM2 == 1): the diagonal Jacobian element is exactly 1
+			//! for every neuron that is neither postsynaptic nor the spiking neuron (calc_JacElem_self /
+			//! calc_JacElem_spiking of phase neurons), and also for the spiking neuron, so fill the
+			//! diagonals directly and only iterate over the postsynaptic synapses. The synapses are
+			//! in increasing postsynaptic order and the release rng is drawn in the same sequence as
+			//! in the generic loop below, hence bitwise identical.
+			reell* jacS = &jacobian[s][0];
+			for (int n=0; n<Nloc; n++)
+				jacS[(size_t)n*2*jacDIM2] = 1;
 
+			vector<st_synapse>& synS = (*synapses)[spkNeuron];
+
+			if (synS.size() == 0)
+			{
+				//! same dummy release evaluation as the generic loop (consumes one rng draw)
+				bool releaseDummy = (noSynapses[0].prob < 1) ? (gsl_rng_uniform(rngSyn) < noSynapses[0].prob) : true;
+				(void)releaseDummy;
+			}
+
+			for (size_t pi=0; pi<synS.size(); pi++)
+			{
+				bool rel = (synS[pi].prob < 1) ? (gsl_rng_uniform(rngSyn) < synS[pi].prob) : true;
+				reell* jacN = jacS + (size_t)synS[pi].post*2*jacDIM2;
+
+				if (rel)
+					neurons[synS[pi].post]->evolve_spike_and_calcJacElem(&dummyJacobian, synS[pi].cplg, jacN);
+				else
+				{
+					jacN[0] = 1;
+					for (int i=0; i<jacDIM2; i++)
+						jacN[jacDIM2 + i] = 0;
+				}
+			}
+		}
+		else
+		{
 		//! iterator @ postsynaptic neurons
 		vector<st_synapse>::iterator p = ((*synapses)[spkNeuron].size() > 0) ? (*synapses)[spkNeuron].begin() : noSynapses.begin();
 		bool release = ((*p).prob < 1) ? (gsl_rng_uniform(rngSyn) < (*p).prob) : true;
 
-		//! The Jacobian elements for all neurons.
+		//! The Jacobian elements for all neurons, written in place into the flat jacobian buffer.
 		for (int n=0; n<Nloc; n++)
 		{
-			//! The 3rd dimension is the square of the state dimension.
-			//! The 4th dimension contains the diagonal and nondiagonal element of the single spike Jacobian (2 elements)
+			//! Neuron n's block: diagonal elements at jacN[0 .. jacDIM2-1], nondiagonal at jacN[jacDIM2 .. 2*jacDIM2-1].
+			reell* jacN = &jacobian[s][(size_t)n*2*jacDIM2];
 
 			//! The Jacobian elements for the postsynaptic neurons.
 			//!< The postsynaptic neurons indices in\a synapses must be in increasing order.
@@ -583,19 +618,20 @@ void LE_network::calcJacobian_and_updateNeurons()
 			{
 				if (release)
 				{
-					jacobian[s][n] = neurons[(*p).post]->calc_JacElem_postsynaptic(&dummyJacobian, (*p).cplg);
-					neurons[(*p).post]->evolve_spike((*p).cplg);
+					//! fused update + Jacobian element (shares intermediate results where the model allows)
+					neurons[(*p).post]->evolve_spike_and_calcJacElem(&dummyJacobian, (*p).cplg, jacN);
 				}
 				else
 				{
 					//! treat this neuron, as if it wouldn't be connected to the spiking neuron
 					//! the diagonal elements are calculated as if this neuron was in the not-postsynaptic set
-					jacobian[s][n] = neurons[n]->calc_JacElem_self(&dummyJacobian);
+					neurons[n]->calc_JacElem_self(&dummyJacobian, jacN);
 
 					//! the nondiagonal elements are set zero, but they must exist, because in the multiplication
 					//! with the ONS, it is not known which synapse was deactivated here, thus for all postsynaptic
 					//! neurons the diagonal and nondiagonal elements are expected and must exist
-					jacobian[s][n].push_back(vector<reell> (jacobian[s][n][0].size()));
+					for (int i=0; i<jacDIM2; i++)
+						jacN[jacDIM2 + i] = 0;
 				}
 
 				if (p < (*synapses)[spkNeuron].end() - 1)
@@ -609,18 +645,19 @@ void LE_network::calcJacobian_and_updateNeurons()
 #ifdef PAR
 
 			else if ((n == spkNeuronLocal) && (myID == spkID))
-				jacobian[s][n] = neurons[spkNeuronLocal]->calc_JacElem_spiking(&dummyJacobian);
+				neurons[spkNeuronLocal]->calc_JacElem_spiking(&dummyJacobian, jacN);
 
 #else
 
 			else if (n == spkNeuron)
-				jacobian[s][n] = neurons[spkNeuron]->calc_JacElem_spiking(&dummyJacobian);
+				neurons[spkNeuron]->calc_JacElem_spiking(&dummyJacobian, jacN);
 
 #endif
 
 			//! The Jacobian elements for all other neurons that are not postsynaptic to the spiking neurons.
 			else
-				jacobian[s][n] = neurons[n]->calc_JacElem_self(&dummyJacobian);
+				neurons[n]->calc_JacElem_self(&dummyJacobian, jacN);
+		}
 		}
 	}
 
@@ -651,9 +688,9 @@ void LE_network::multiply_JacobianONS(LE_ons* ons, int NLE)
 		throw(1);
 	}
 
-	if (ons->get_DIM()*ons->get_DIM() != (int)jacobian[0][0][0].size())
+	if (ons->get_DIM()*ons->get_DIM() != jacDIM2)
 	{
-		cout << "DIM (state) = " << ons->get_DIM() << "\tDIM (jacobian) = " << jacobian[0][0][0].size() << endl;
+		cout << "DIM (state) = " << ons->get_DIM() << "\tDIM (jacobian) = " << jacDIM2 << endl;
 		cout << "The dimension of the state variable of the ons and that of the Jacobian do not match." << endl;
 		cout << "The Jacobian dimension needs to be the state variable dimension squared." << endl;
 		throw(1);
@@ -667,6 +704,7 @@ void LE_network::multiply_JacobianONS(LE_ons* ons, int NLE)
 
 	int DIM  = ons->get_DIM();
 	int ROW  = ons->get_ROW();
+	int DIM2 = DIM*DIM;
 
 	reell onsJ[DIM];
 	reell onsTmp[DIM];
@@ -684,14 +722,19 @@ void LE_network::multiply_JacobianONS(LE_ons* ons, int NLE)
 
 #endif
 
+		vector<st_synapse>& syn = (*synapses)[spkNeuron];
+		reell* jacS = &jacobian[s].front();
+
 		for(int c=0; c<NLE; c++)
 		{
+			reell* onsC = ons->ons[c];
+
 			//! Save the spiking neurons elements for the calculation of the nondiagonal elements.
 #ifdef PAR
 
 			if (myID == spkID)
 				for(int din=0; din<DIM; din++)
-					onsJ[din] = ons->ons[c][spkNeuronLocal*DIM + din];
+					onsJ[din] = onsC[spkNeuronLocal*DIM + din];
 
 			//! broadcast these ons elements to all processors
 			MPI_Bcast(onsJ, DIM, MPI_DOUBLE, spkID, MPI_COMM_WORLD);
@@ -699,42 +742,61 @@ void LE_network::multiply_JacobianONS(LE_ons* ons, int NLE)
 #else
 
 			for(int din=0; din<DIM; din++)
-				onsJ[din] = ons->ons[c][spkNeuron*DIM + din];
+				onsJ[din] = onsC[spkNeuron*DIM + din];
 
 #endif
 
-
-			vector<st_synapse> noSynapses(1);			//!< dummy vector if the spiking neuron doesn't have any postsynaptic neurons
-			noSynapses[0].post = -1;					//!< set this to -1 such that (n != (*p).post) in the following loop
-														//!< if there are postsynaptic neurons, then everythin is fine
-
-			//! iterator @ postsynaptic neurons
-			vector<st_synapse>::iterator p = ((*synapses)[spkNeuron].size() > 0) ? (*synapses)[spkNeuron].begin() : noSynapses.begin();
-
-			for(int n=0; n<ROW; n++)
+			if (DIM == 1)
 			{
-				for(int dout=0; dout<DIM; dout++)
-					onsTmp[dout] = 0;
-
-				//! The diagonal elements of the phase neuron models are the identity, skip this.
-				for(int dout=0; dout<DIM; dout++)
-					for(int din=0; din<DIM; din++)
-						onsTmp[dout] += jacobian[s][n][0][dout*DIM + din]*ons->ons[c][n*DIM + din];
-
-				//! The additional nondiagonal Jacobian elements for the postsynaptic neurons.
-				//! The postsynaptic neurons indices in\a synapses must be in increasing order.
-				if (n == (*p).post)
+				//! One-dimensional state (phase neurons): the diagonal Jacobian element of every
+				//! neuron that is not postsynaptic to the spiking neuron is exactly 1 (calc_JacElem_self),
+				//! so 0 + 1*onsCn[0] == onsCn[0] and the write-back would store the unchanged value.
+				//! Hence only the postsynaptic neurons (those in syn) need to be touched.
+				for(size_t pi=0; pi<syn.size(); pi++)
 				{
+					int n = syn[pi].post;
+					reell* onsCn = onsC + n*DIM;
+					reell* jacN = jacS + (size_t)n*2*DIM2;
+
+					//! diagonal plus the nondiagonal Jacobian element
+					onsTmp[0] = 0;
+					onsTmp[0] += jacN[0]*onsCn[0];
+					onsTmp[0] += jacN[DIM2]*onsJ[0];
+
+					onsCn[0] = onsTmp[0];
+				}
+			}
+			else
+			{
+				//! index of the current postsynaptic neuron in syn (postsynaptic indices are in increasing order)
+				size_t p = 0;
+
+				for(int n=0; n<ROW; n++)
+				{
+					reell* onsCn = onsC + n*DIM;
+					reell* jacN = jacS + (size_t)n*2*DIM2;
+
+					for(int dout=0; dout<DIM; dout++)
+						onsTmp[dout] = 0;
+
 					for(int dout=0; dout<DIM; dout++)
 						for(int din=0; din<DIM; din++)
-							onsTmp[dout] += jacobian[s][n][1][dout*DIM + din]*onsJ[din];
+							onsTmp[dout] += jacN[dout*DIM + din]*onsCn[din];
 
-					if (p < (*synapses)[spikes[s].neuron].end() - 1)
-						p++;
+					//! The additional nondiagonal Jacobian elements for the postsynaptic neurons.
+					if (!syn.empty() && n == (int)syn[p].post)
+					{
+						for(int dout=0; dout<DIM; dout++)
+							for(int din=0; din<DIM; din++)
+								onsTmp[dout] += jacN[DIM2 + dout*DIM + din]*onsJ[din];
+
+						if (p < syn.size() - 1)
+							p++;
+					}
+
+					for(int dout=0; dout<DIM; dout++)
+						onsCn[dout] = onsTmp[dout];
 				}
-
-				for(int dout=0; dout<DIM; dout++)
-					ons->ons[c][n*DIM + dout] = onsTmp[dout];
 			}
 		}
 	}

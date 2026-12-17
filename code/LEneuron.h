@@ -41,12 +41,19 @@ class LE_neuron
 		virtual void dummy_evolve(reell, vector<reell>*);
 		virtual void evolve_dt(reell, vector<reell>*) = 0;
 		virtual void evolve_spike(reell) = 0;
+		//! Fused postsynaptic update + Jacobian element calculation for one spike with coupling \a c.
+		//! The default implementation just calls calc_JacElem_postsynaptic and evolve_spike in the same order
+		//! as separate calls; derived classes may override to share intermediate results (bitwise-identical output).
+		virtual void evolve_spike_and_calcJacElem(vector<reell>*, reell, reell*);
 		virtual void reset() = 0;
 		virtual void dummy_PostUpdate();
 
-		virtual vector<vector<reell> > calc_JacElem_postsynaptic(vector<reell>*, reell) = 0;
-		virtual vector<vector<reell> > calc_JacElem_self(vector<reell>*) = 0;
-		virtual vector<vector<reell> > calc_JacElem_spiking(vector<reell>*) = 0;
+		//! The \a jac buffer receives the single spike Jacobian elements in place:
+		//! the diagonal block (DIM*DIM elements) at jac[0 .. DIM*DIM-1], and for
+		//! postsynaptic neurons additionally the nondiagonal block at jac[DIM*DIM .. 2*DIM*DIM-1].
+		virtual void calc_JacElem_postsynaptic(vector<reell>*, reell, reell*) = 0;
+		virtual void calc_JacElem_self(vector<reell>*, reell*) = 0;
+		virtual void calc_JacElem_spiking(vector<reell>*, reell*) = 0;
 		virtual void dummy_Jacobian_spiking(vector<reell>*) = 0;			//!< Model dependent function to get a value (e.g. the velocity) of the spiking neuron needed for the single spike Jacobian.
 
 	protected:

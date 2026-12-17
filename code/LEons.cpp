@@ -53,6 +53,11 @@ LE_ons::LE_ons(int col, int row, int dim, int seed) : COL(col), ROW(row), DIM(di
 	//! initialize the projections vectors used during the orthonormalization
 	projections = vector<reell> (COL);
 
+#ifndef PAR
+	//! scratch buffer holding a copy of one ons row (see orthonormalizeONS)
+	rowBuf = vector<reell> (ROW*DIM);
+#endif
+
 #ifdef PAR
 	projectionsLocal = vector<reell> (COL);
 #endif
@@ -188,8 +193,9 @@ void LE_ons::orthonormalizeONS(int Ncol)
 	{
 		//! calculate norm of vector i
 		reell normI = 0;
+		reell* onsRowI = ons[i];
 		for(int k=0; k<rowEff; k++)
-			normI += ons[i][k]*ons[i][k];
+			normI += onsRowI[k]*onsRowI[k];
 
 	#ifdef PAR
 			//! Add the parts of the norm from all other nodes.
@@ -202,8 +208,11 @@ void LE_ons::orthonormalizeONS(int Ncol)
 		normONS[i] = normI;
 
 		//! normalize vector i
-		for(int k=0; k<rowEff; k++)
-			ons[i][k] /= normI;
+		{
+			reell* __restrict onsIw = ons[i];
+			for(int k=0; k<rowEff; k++)
+				onsIw[k] /= normI;
+		}
 
 		//! othogonalize other vectors with i
 	#ifdef PAR
@@ -217,20 +226,39 @@ void LE_ons::orthonormalizeONS(int Ncol)
 
 		//! Add the parts from all other nodes.
 		MPI_Allreduce(&projectionsLocal[1], &projections[1], Ncol-(i+1), MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-	#else
-		for(int j=i+1; j<Ncol; j++)
-		{
-			//! calculate projections
-			projections[j-i] = 0;
-			for(int k=0; k<rowEff; k++)
-				projections[j-i] += ons[j][k]*ons[i][k];
-		}
-	#endif
 
 		//! subtract projections
 		for(int j=i+1; j<Ncol; j++)
 			for(int k=0; k<rowEff; k++)
 				ons[j][k] -= projections[j-i]*ons[i][k];
+	#else
+		//! Work on a copy of the normalized row i: the copy lives in its own allocation, so the
+		//! __restrict pointer below is well-defined (the rows themselves share one allocation,
+		//! which would make __restrict on them undefined behavior) and the elementwise subtract
+		//! loop can vectorize. All values and operation orders are unchanged, hence bitwise identical.
+		for(int k=0; k<rowEff; k++)
+			rowBuf[k] = ons[i][k];
+		reell* __restrict onsI = &rowBuf[0];
+
+		//! Each vector j is independent of the others, so calculating the projection of j
+		//! and immediately subtracting it performs exactly the same operations in the same
+		//! order as the two separate loops did, in a single pass over the data.
+		for(int j=i+1; j<Ncol; j++)
+		{
+			reell* onsJ = ons[j];
+
+			//! calculate the projection
+			reell proj = 0;
+			for(int k=0; k<rowEff; k++)
+				proj += onsJ[k]*onsI[k];
+
+			projections[j-i] = proj;
+
+			//! subtract the projection
+			for(int k=0; k<rowEff; k++)
+				onsJ[k] -= proj*onsI[k];
+		}
+	#endif
 
 
 		//! Collect the projections of all vectors to store them in allSavedProjections for the covariant Lyapunov vector calculations

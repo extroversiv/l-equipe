@@ -18,6 +18,8 @@ LE_rapidtheta::LE_rapidtheta(reell r, reell tau) : LE_phaseneuron(tau, vector<re
 	Irheo = rap/(rap + 1)/2;					//!< rheo base current, Eq.~(3.3)
 	AS = (rap + 1)/rap/2;						//!< curvature in stable area, Eq.~(3.4)
 	phiG = M_PI*(rap - 1)/(rap + 1);			//!< glue point in phase description, Eq.~(3.13)
+	rapAS = rap*AS;								//!< cached; identical to the per-call product
+	wHalf = 0;									//!< set in set_externalCurrent once w is known
 
 	//cout << "rap: " << rap << "\t Irheo: " << Irheo << "\tas: " << AS << "\tphiG: " << phiG << endl;
 }
@@ -36,6 +38,8 @@ LE_rapidtheta::LE_rapidtheta(reell r, reell resetPhase, reell thresholdPhase, re
 	Irheo = rap/(rap + 1)/2;					//!< rheo base current, Eq.~(3.3)
 	AS = (rap + 1)/rap/2;						//!< curvature in stable area, Eq.~(3.4)
 	phiG = M_PI*(rap - 1)/(rap + 1);			//!< glue point in phase description, Eq.~(3.13)
+	rapAS = rap*AS;								//!< cached; identical to the per-call product
+	wHalf = 0;									//!< set in set_externalCurrent once w is known
 
 	//cout << "rap: " << rap << "\t Irheo: " << Irheo << "\tas: " << AS << "\tphiG: " << phiG << endl;
 }
@@ -51,6 +55,7 @@ void LE_rapidtheta::set_externalCurrent(reell& Iext)
 {
 	this->Iext = Iext;
 	w = 2*sqrt(Iext/AS);						//!< Eq.~(3.12)
+	wHalf = w/2;							//!< exact (division by 2), cached
 	calcSpikeTime = true;
 }
 
@@ -58,7 +63,7 @@ void LE_rapidtheta::set_externalCurrent(reell& Iext)
 inline reell LE_rapidtheta::PTC(reell c)
 {
 	reell phi = (state[0] - phiG)/2;
-	c /= w/2;
+	c /= wHalf;
 
 	if (phi <= 0)
 	{
@@ -71,7 +76,7 @@ inline reell LE_rapidtheta::PTC(reell c)
 	}
 	else
 	{
-		reell tanPhi = tan(rap*AS*phi);
+		reell tanPhi = tan(rapAS*phi);
 
 		if ((c <= 0) && (tanPhi < -rap*c))
 			phi = 2*atan(tanPhi/rap + c)/AS;
@@ -82,11 +87,55 @@ inline reell LE_rapidtheta::PTC(reell c)
 	return phi + phiG;	//new state
 }
 
+//! PTC and PTCprime evaluated together: both use the same tan of the same pre-spike phase,
+//! so the tan is evaluated only once. All expressions are identical to PTC/PTCprime above,
+//! hence the results are bitwise identical to calling both separately.
+inline void LE_rapidtheta::PTC_and_prime(reell c, reell* ptcVal, reell* primeVal)
+{
+	reell phi = (state[0] - phiG)/2;
+	c /= wHalf;
+
+	if (phi <= 0)
+	{
+		reell tanPhi = tan(AS*phi);
+
+		if ((c > 0) && (-tanPhi < c))							//jumps from stable into unstable area
+		{
+			reell den_part = rap*(tanPhi + c);
+			*ptcVal = 2*atan(den_part)/AS/rap + phiG;
+			*primeVal = (tanPhi*tanPhi + 1)/(den_part*den_part + 1);
+		}
+		else 													//stays in stable area
+		{
+			reell den_part = tanPhi + c;
+			*ptcVal = 2*atan(den_part)/AS + phiG;
+			*primeVal = (tanPhi*tanPhi + 1)/(den_part*den_part + 1);
+		}
+	}
+	else
+	{
+		reell tanPhi = tan(rapAS*phi);
+
+		if ((c <= 0) && (tanPhi < -rap*c))
+		{
+			reell den_part = tanPhi/rap + c;
+			*ptcVal = 2*atan(den_part)/AS + phiG;
+			*primeVal = (tanPhi*tanPhi + 1)/(den_part*den_part + 1);
+		}
+		else
+		{
+			reell den_part = tanPhi + rap*c;
+			*ptcVal = 2*atan(den_part)/AS/rap + phiG;
+			*primeVal = (tanPhi*tanPhi + 1)/(den_part*den_part + 1);
+		}
+	}
+}
+
 //! The derivative of the phase transition curve of the rapid theta neuron, Eq.~(3.19, 3.20).
 inline reell LE_rapidtheta::PTCprime(reell c)
 {
 	reell phi = (state[0] - phiG)/2;
-	c /= w/2;
+	c /= wHalf;
 
 	if (phi <= 0)
 	{
@@ -103,7 +152,7 @@ inline reell LE_rapidtheta::PTCprime(reell c)
 	}
 	else
 	{
-		reell tanPhi = tan(rap*AS*phi);
+		reell tanPhi = tan(rapAS*phi);
 
 		reell den_part = 0;
 
